@@ -1,0 +1,12 @@
+﻿Objects/
+Listings/
+DebugConfig/
+RTE/
+*.uvguix.*
+*.uvoptx
+*.bak
+*.dep
+*.iex
+*.tra
+*.scvd
+build.log
