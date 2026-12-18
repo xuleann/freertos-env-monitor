@@ -91,6 +91,24 @@ void BSP_IWDG_Feed(void)
     IWDG_ReloadCounter();
 }
 
+/* *************************** 光敏传感器 (PB13) *************************** */
+void BSP_LightSensor_Init(void)
+{
+    GPIO_InitTypeDef GPIO_InitStructure;
+
+    RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB, ENABLE);
+
+    GPIO_InitStructure.GPIO_Pin   = GPIO_Pin_13;
+    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_IPU;   /* 上拉输入 */
+    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
+    GPIO_Init(GPIOB, &GPIO_InitStructure);
+}
+
+uint8_t BSP_LightSensor_Get(void)
+{
+    return (uint8_t)GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_13);
+}
+
 /* *************************** 整数转字符串 *************************** */
 void BSP_UintToStr(uint32_t Value, char *Buffer, uint8_t BufferSize)
 {

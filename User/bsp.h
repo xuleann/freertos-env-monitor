@@ -22,6 +22,18 @@ void BSP_USART1_SendStr(const char *Str);
 void BSP_IWDG_Init(void);
 void BSP_IWDG_Feed(void);
 
+/* *************************** 光敏传感器 (PB13, 上拉输入, 输出0/1) ***************************
+ * 江协套件 3-5 光敏模块：DO 输出，亮→高电平(1)，暗→低电平(0) */
+void BSP_LightSensor_Init(void);
+uint8_t BSP_LightSensor_Get(void);
+
+/* 传感器数据结构体：采集任务打包后经队列传给处理任务 */
+typedef struct
+{
+    uint8_t  Light;    /* 光照状态：1=亮，0=暗 */
+    uint32_t Tick;     /* 采集时刻的系统 tick（ms） */
+} SensorData_t;
+
 /* 简单整数转字符串（避免浮点 printf 带来的大栈与代码体积） */
 void BSP_UintToStr(uint32_t Value, char *Buffer, uint8_t BufferSize);
 

@@ -1,10 +1,63 @@
-# 第一步：FreeRTOS 最小系统骨架（已编译通过）
+# FreeRTOS 多任务环境监测终端 — 开发笔记
 
-## 工程状态
-- **编译结果**：0 Error, 0 Warning（Keil MDK5 AC5，V5.06）
-- **Flash 占用**：10.55 KB / 64 KB
-- **RAM 占用**：12.01 KB / 20 KB（heap_4 静态堆 10 KB + 双任务栈各 1 KB + 其他 1.9 KB）
-- **RAM 余量**：7.99 KB（预留给后续 4 个任务、队列、协议缓冲）
+## 当前进度：第 2 步（采集→队列→处理流水线，已编译通过）
+
+> 第 1 步（双任务骨架）已硬件实测通过，记录见后文"第一步"章节。
+
+## 工程状态（第 2 步）
+- **编译结果**：0 Error, 0 Warning（全量重编 29 个文件验证，Keil MDK5 AC5 V5.06）
+- **Flash 占用**：10.96 KB / 64 KB
+- **RAM 占用**：12.02 KB / 20 KB（heap_4 静态堆 10 KB + 4 任务栈各 1 KB + 队列/TCB）
+- **RAM 余量**：7.98 KB（继续预留给显示/通信/控制/日志任务）
+
+---
+
+## 第二步：采集 → 队列 → 处理流水线（当前版本）
+
+### 这一版做了什么
+从第一步的"两个任务各干各的"升级为"任务间用队列传递数据的流水线"：
+
+| 任务 | 职责 | 优先级 | 触发 |
+|---|---|---|---|
+| 心跳 Heartbeat | 500ms 翻转 LED（PC13） | 2 | 周期 |
+| 采集 Collect | 读光敏 PB13，打包 `SensorData_t{light, tick}` 发队列 | 3 | 2s 周期 |
+| 处理 Process | 阻塞等队列，收到数据打印 `light` 和 `tick` | 2 | 事件驱动（队列空时阻塞，不耗 CPU） |
+| 串口 Serial | 每秒打印 4 个任务的栈水印 | 2 | 1s 周期 |
+
+队列 `xSensorQueue`：容量 4 条，采集任务写、处理任务读——这是任务间通信的核心机制。
+
+### 传感器调整说明（重要）
+江协套件**没有 DHT11**。按"用现有套件落地"原则，第 2 步改用**光敏电阻传感器（PB13，数字量 0/1）**验证数据流。若后续需要温湿度，可另购 DHT11 模块再做接口。
+
+### 光敏传感器接线（新增）
+| 光敏模块 | 接 C8T6 |
+|---|---|
+| DO | PB13 |
+| VCC | 3.3V |
+| GND | GND |
+
+光照→DO 输出高(1)，遮光→低(0)。
+
+### 第 2 步验收清单
+1. 编译 0 Error（已完成）
+2. DAP 下载后按复位，串口先打印 `=== FreeRTOS pipeline v2.0 ===`
+3. 每 2 秒出现一行 `[DATA] light=1 @tick=2000`（用手遮挡光敏，light 会在 1/0 间变化）
+4. 每秒一行 `[HWM] HB=.. Ser=.. Col=.. Pro=..`，四个值均 > 51 字且不持续下降
+5. LED 保持 500ms 闪烁（心跳任务未被流水线干扰）
+
+预期串口输出：
+```
+=== FreeRTOS pipeline v2.0 ===
+Collect->Queue->Process | 4 tasks
+[DATA] light=1 @tick=2000
+[HWM] HB=240 Ser=232 Col=238 Pro=230
+[DATA] light=0 @tick=4000
+[HWM] HB=240 Ser=232 Col=238 Pro=230
+```
+
+---
+
+## 第一步：FreeRTOS 最小系统骨架（历史记录）
 
 ## 目录结构
 ```
@@ -14,9 +67,9 @@
 ├── Library/     STM32F10x 标准外设库 V3.5.0
 ├── FreeRTOS/    FreeRTOS V10.3.1 内核 + port(ARM_CM3) + heap_4
 ├── User/
-│   ├── main.c              双任务 + 钩子 + 栈水印打印
+│   ├── main.c              4任务(心跳/串口/采集/处理) + 队列 + 钩子 + 栈水印
 │   ├── FreeRTOSConfig.h    内核配置（heap 10KB / 6 优先级 / 溢出检测）
-│   ├── bsp.c / bsp.h       LED(PC13) + USART1(115200) + IWDG + 整数转字符串
+│   ├── bsp.c / bsp.h       LED(PC13)+USART1(115200)+光敏(PB13)+IWDG+整数转字符串
 │   ├── stm32f10x_it.c      已移除 SVC/PendSV/SysTick 空实现（交 FreeRTOS）
 │   └── stm32f10x_conf.h
 ├── build.log       最近一次编译日志
@@ -123,5 +176,19 @@ Core: 72MHz | Heap: 10KB | Tasks: 2
 - `configUSE_TIMERS=1` 但业务暂未用软件定时器；后续加显示刷新时可用
 - 本骨架仅用于学习与原型验证，产品落地需硬件+安全评审
 
-## 下一步（第一步通过后）
-按架构文档接入 DHT11 采集任务 → 队列 → 处理任务，仅做串口打印验证数据流，再依次加显示、通信、控制、日志。
+## 命令行编译的环境变量坑（实测记录）
+在 WorkBuddy shell 中直接跑 `Uv4.exe -b` 曾报 `CreateProcess failed`。根因：会话环境变量块达 33190 字节，超过 Windows `CreateProcess` 的 32767 字节上限，UV4 启动 ArmCC 子进程失败。解决：用精简环境启动编译：
+```
+env -i PATH="/d/kei5/UV4:/d/kei5/ARM/ARMCC/bin:/c/Windows/System32:/c/Windows" \
+  SystemRoot="C:\\Windows" WINDIR="C:\\Windows" \
+  TEMP="C:\\Users\\Xuleann\\AppData\\Local\\Temp" TMP="C:\\Users\\Xuleann\\AppData\\Local\\Temp" \
+  USERPROFILE="C:\\Users\\Xuleann" HOMEPATH="\\Users\\Xuleann" \
+  COMSPEC="C:\\Windows\\System32\\cmd.exe" \
+  "D:/kei5/UV4/Uv4.exe" -b project.uvprojx -o build.log -j0
+```
+（若你自己在 Keil GUI 里按 F7 编译，不受此问题影响。）
+
+## 下一步（第 2 步通过后）
+接入 OLED 显示任务（套件里的 SSD1306 I2C 屏），把队列里的光照数据显示到屏幕上，验证"采集→处理→显示"链路；随后再依次加通信（私有帧上报）、控制（光照联动蜂鸣器）、日志（W25Q64 掉电存储）。
+
+> 说明：原架构文档中的 DHT11 因套件无此模块，已替换为光敏电阻；后续如需温湿度另购模块再接入。
