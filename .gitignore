@@ -10,3 +10,5 @@ RTE/
 *.tra
 *.scvd
 build.log
+
+.ghconfig/
