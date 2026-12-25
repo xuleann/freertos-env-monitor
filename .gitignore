@@ -10,3 +10,6 @@ RTE/
 *.tra
 *.scvd
 build.log
+
+.ghconfig/
+笔记.txt
